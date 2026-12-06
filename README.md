@@ -83,6 +83,8 @@ securityx-ipdata/
 | Tor bulk exit list | Tor | TXT | Public | Yes |
 | Tor Onionoo | Tor | JSON | Public | No |
 
+> **Note on ProtonVPN:** The public API endpoint (`https://api.protonvpn.ch/vpn/logicals`) returned HTTP 400 during the v2 sync and appears to have changed or require authentication. ProtonVPN is registered as an optional source and is skipped gracefully when unavailable. ProtonVPN IP ranges are still covered via X4BNet lists_vpn (which folds in ProtonVPN). A new endpoint will be added when available.
+
 ## Output
 
 Sync writes to `dist/` with separate IPv4/IPv6 files per category:
