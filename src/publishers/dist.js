@@ -4,9 +4,13 @@
  * Writes categorized IPv4/IPv6 files to dist/ and generates legacy-format
  * files for Guard SecurityX compatibility (flat names like vpn-ipv4.txt at
  * repo root level for the release channel).
+ *
+ * Always creates empty placeholder files for every expected category/version
+ * combination, so downstream workflows never fail due to missing files
+ * when a provider is temporarily unavailable.
  */
 
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -25,8 +29,32 @@ const LEGACY_MAP = {
 };
 
 /**
+ * All expected category/version combinations that must exist on disk.
+ */
+const EXPECTED_FILES = [
+  { category: 'vpn', version: 'ipv4' },
+  { category: 'vpn', version: 'ipv6' },
+  { category: 'datacenter', version: 'ipv4' },
+  { category: 'datacenter', version: 'ipv6' },
+  { category: 'proxy', version: 'ipv4' },
+  { category: 'proxy', version: 'ipv6' },
+  { category: 'tor', version: 'ipv4' },
+  { category: 'tor', version: 'ipv6' },
+  { category: 'hosting', version: 'ipv4' },
+  { category: 'hosting', version: 'ipv6' },
+  { category: 'cdn', version: 'ipv4' },
+  { category: 'cdn', version: 'ipv6' },
+  { category: 'residential', version: 'ipv4' },
+  { category: 'residential', version: 'ipv6' },
+  { category: 'relay', version: 'ipv4' },
+  { category: 'relay', version: 'ipv6' },
+  { category: 'threat-intelligence', version: 'ipv4' },
+  { category: 'threat-intelligence', version: 'ipv6' },
+];
+
+/**
  * Publish categorized entries to dist/<category>/ipv4.txt and ipv6.txt,
- * plus legacy flat files for Guard SecurityX.
+ * plus legacy flat files for Guard SecurityX compatibility.
  */
 export async function publishDist({
   distDir = 'dist',
@@ -66,7 +94,6 @@ export async function publishDist({
           // Read existing if present to avoid duplicates (union semantics).
           let existing = new Set();
           try {
-            const { readFile } = await import('node:fs/promises');
             const existingText = await readFile(legacyPath, 'utf8');
             for (const line of existingText.split(/\r?\n/)) {
               const t = line.trim();
@@ -92,7 +119,32 @@ export async function publishDist({
     }
   }
 
+  // Ensure every expected category/version file exists on disk, even if empty.
+  // This prevents downstream workflows from failing when a provider is
+  // temporarily unavailable.
+  for (const { category, version } of EXPECTED_FILES) {
+    const catDir = join(distDir, category);
+    await mkdir(catDir, { recursive: true });
+    const filePath = join(catDir, `${version}.txt`);
+    try {
+      await access(filePath);
+      // File already exists, skip.
+    } catch {
+      // File does not exist — create an empty placeholder with a comment.
+      const content = `# Empty: no data for ${category}/${version} in this run.\n`;
+      await writeFile(filePath, content);
+      published.push({
+        path: filePath,
+        category,
+        ipVersion: version,
+        lines: 0,
+        sourceId: null,
+        empty: true,
+      });
+    }
+  }
+
   return published;
 }
 
-export default { publishDist, LEGACY_MAP };
+export default { publishDist, LEGACY_MAP, EXPECTED_FILES };
