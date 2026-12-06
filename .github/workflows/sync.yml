@@ -95,8 +95,8 @@ jobs:
             dist/proxy/ipv6.txt \
             dist/tor/ipv4.txt \
             dist/tor/ipv6.txt \
-            dist/hosting/ipv4.txt \
-            dist/hosting/ipv6.txt \
+            dist/webhost/ipv4.txt \
+            dist/webhost/ipv6.txt \
             dist/cdn/ipv4.txt \
             dist/cdn/ipv6.txt
           do
