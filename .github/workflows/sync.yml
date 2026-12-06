@@ -12,6 +12,7 @@ on:
     paths:
       - 'sync.mjs'
       - 'src/**'
+      - '.gitignore'
       - '.github/workflows/sync.yml'
 
 permissions:
