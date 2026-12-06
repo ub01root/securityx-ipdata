@@ -7,5 +7,3 @@ node_modules/
 !src/**/*.txt
 !tests/**/*.txt
 manifest.json
-prev.json
-history/
