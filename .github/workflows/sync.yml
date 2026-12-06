@@ -195,6 +195,22 @@ jobs:
 
           echo "Checking existing release..."
 
+          # GitHub release asset names must be unique: flatten
+          # dist/<category>/<version>.txt to <category>-<version>.txt
+          # in a staging dir (these are also the legacy flat names
+          # that Guard SecurityX consumes).
+          rm -rf .release
+          mkdir -p .release
+          for f in dist/*.txt; do cp "$f" .release/; done
+          for d in dist/*/; do
+            cat="$(basename "$d")"
+            for f in "$d"*.txt; do
+              [ -f "$f" ] || continue
+              cp "$f" ".release/${cat}-$(basename "$f")"
+            done
+          done
+          cp dist/manifest.json .release/manifest.json
+
           # Case 1: Release already exists.
           if gh release view "$tag" >/dev/null 2>&1; then
 
@@ -202,9 +218,8 @@ jobs:
             echo "Replacing existing release data..."
 
             gh release upload "$tag" \
-              dist/*.txt \
-              dist/**/*.txt \
-              dist/manifest.json \
+              .release/*.txt \
+              .release/manifest.json \
               --clobber
 
             gh release edit "$tag" \
@@ -228,9 +243,8 @@ jobs:
             git tag -d "$tag" 2>/dev/null || true
 
             gh release create "$tag" \
-              dist/*.txt \
-              dist/**/*.txt \
-              dist/manifest.json \
+              .release/*.txt \
+              .release/manifest.json \
               --title "$tag" \
               --notes "$notes" \
               --latest
@@ -244,9 +258,8 @@ jobs:
             echo "Creating new release..."
 
             gh release create "$tag" \
-              dist/*.txt \
-              dist/**/*.txt \
-              dist/manifest.json \
+              .release/*.txt \
+              .release/manifest.json \
               --title "$tag" \
               --notes "$notes" \
               --latest
