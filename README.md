@@ -1,64 +1,131 @@
-# securityx-ipdata
+# SecurityX IPData v2
 
-Self-hosted IP block lists for [securityx-guard](../securityx-guard), the data
-pipeline of **Guard SecurityX - System Anti-VPN Global**. A daily GitHub Action
-merges open datasets into plain CIDR text files and publishes them as a release,
-so the guard never has to scrape anyone's website.
+Modular IP intelligence pipeline for [securityx-guard](../securityx-guard),
+the data backend of **Guard SecurityX - System Anti-VPN Global**.
 
-## How it works
+v2 is a complete restructure: collectors, parsers, validators, normalizers,
+classifiers, provenance registry, manifest generation, and publishers are
+separate modules. The sync engine is orchestrated by `sync.mjs` with zero
+external dependencies (Node.js 20+ only).
 
-`node sync.mjs --out=out` fetches every source, normalizes it, and writes one
-file per category + IP version. The workflow then validates the result,
-publishes it as a release, and records the manifest in `history/`.
+## Repository structure
 
-| Output | Category | Source | License |
-| --- | --- | --- | --- |
-| `vpn-ipv4.txt`, `vpn-ipv6.txt` | vpn | [X4BNet/lists_vpn](https://github.com/X4BNet/lists_vpn) `output/vpn/` **∪** OpenProxyDB `vpn` column | MIT + CC0-1.0 |
-| `vpn-nordvpn-ipv4.txt`, `vpn-nordvpn-ipv6.txt` | vpn (vendor) | NordVPN servers API (`api.nordvpn.com`) | public API |
-| `vpn-pia-ipv4.txt`, `vpn-pia-ipv6.txt` | vpn (vendor) | PIA server list (`serverlist.piaservers.net`, JSON; signature tracked in manifest but not verified) | public API |
-| `datacenter-ipv4.txt`, `datacenter-ipv6.txt` | datacenter | [X4BNet/lists_vpn](https://github.com/X4BNet/lists_vpn) `output/datacenter/` | MIT |
-| `proxy-ipv4.txt`, `proxy-ipv6.txt` | proxy | [NetworkCats/OpenProxyDB](https://github.com/NetworkCats/OpenProxyDB) | CC0-1.0 |
-| `tor-ipv4.txt`, `tor-ipv6.txt` | tor | NetworkCats/OpenProxyDB | CC0-1.0 |
-| `webhost-ipv4.txt`, `webhost-ipv6.txt` | datacenter | NetworkCats/OpenProxyDB `webhost` column | CC0-1.0 |
-| `cdn-ipv4.txt`, `cdn-ipv6.txt` | — (published, not consumed yet) | NetworkCats/OpenProxyDB `cdn` column | CC0-1.0 |
-| `proxy-asns.txt` | proxy-asn | curated (`curated/proxy-asns.txt`) | — |
-| `manifest.json` | — | generated | — |
+```
+securityx-ipdata/
+├── .github/
+│   └── workflows/
+│       ├── sync.yml        # Daily sync + publish
+│       └── validate.yml    # Independent validation
+├── sources/                # Source definitions per category
+│   ├── vpn/
+│   │   ├── x4bnet/
+│   │   ├── openproxydb/
+│   │   ├── nordvpn/
+│   │   ├── pia/
+│   │   ├── mullvad/
+│   │   └── protonvpn/
+│   ├── proxy/
+│   ├── tor/
+│   ├── datacenter/
+│   ├── hosting/
+│   ├── residential/
+│   ├── relay/
+│   ├── cdn/
+│   └── threat-intelligence/
+├── src/
+│   ├── collectors/         # Per-provider fetch logic
+│   ├── parsers/            # Format-specific parsing
+│   ├── validators/         # IPv4/IPv6/CIDR validation
+│   ├── normalizers/        # Dedup, sort, comment stripping
+│   ├── classifiers/        # Category assignment
+│   ├── provenance/         # Source registry + status
+│   ├── manifest/           # manifest.json generation
+│   └── publishers/         # dist/ + legacy output
+├── curated/                # Human-maintained lists
+│   ├── vpn/
+│   ├── proxy/
+│   ├── datacenter/
+│   ├── hosting/
+│   └── asn/
+├── history/                # Daily manifest snapshots
+├── tests/                  # Unit + integration tests
+├── dist/                   # Published output (IPv4/IPv6 per category)
+├── sync.mjs                # Entry point / orchestrator
+├── package.json
+├── manifest.json           # Generated at sync time
+└── README.md
+```
 
-Contributions are **unioned, never replaced**: a category present in two
-datasets (only `vpn` today) ends up as the union of both. `manifest.json`
-records the per-file v4/v6 split and which sources fed each file.
+## Categories
 
-Vendor feeds (`vpn-nordvpn-*`, `vpn-pia-*`) are published as their own files
-and registered as their own providers (`ipdata-vpn-nordvpn`, `ipdata-vpn-pia`)
-so the guard can attribute hits per vendor. They are not unioned into
-`vpn-*.txt`: X4BNet keeps its existing semantics.
+| Category | Description |
+|----------|-------------|
+| `vpn` | VPN exit nodes |
+| `proxy` | Open proxies |
+| `residential` | Residential proxies (evidence-gated) |
+| `datacenter` | Datacenter IP ranges |
+| `hosting` | Hosting providers |
+| `tor` | Tor exit nodes |
+| `relay` | Privacy relays (Apple iCloud Private Relay, etc.) |
+| `cdn` | CDN edge networks |
+| `threat-intelligence` | Malicious / suspicious IPs |
 
-Notes on vendors with no public list we could consume: Mullvad exit IPs are
-already covered via X4BNet `lists_vpn`; Surfshark serves entry addresses
-encrypted; Windscribe has no public endpoint. If those change, add adapters
-as `VENDOR_FEEDS` in `sync.mjs`.
+## Providers (v2)
 
-`vpn`/`datacenter` come from X4BNet's `lists_vpn`, which already folds in Apple
-Private Relay, Mullvad, PIA and ProtonVPN. `proxy`/`tor`/`webhost` come from
-OpenProxyDB, a daily crawl of Wikipedia's proxy-related block lists — treat
-`webhost` as noisier than `datacenter`.
+| Source | Category | Format | License | Mandatory |
+|--------|----------|--------|---------|-----------|
+| X4BNet lists_vpn | VPN, Datacenter | TXT | MIT | Yes |
+| NetworkCats OpenProxyDB | Proxy, VPN, Tor, Webhost, CDN | CSV | CC0-1.0 | Yes |
+| NordVPN API | VPN | JSON | Public API | No |
+| Private Internet Access | VPN | JSON | Public API | No |
+| Mullvad API | VPN | JSON | Public API | No |
+| ProtonVPN API | VPN | JSON | Public API | No |
+| Tor bulk exit list | Tor | TXT | Public | Yes |
+| Tor Onionoo | Tor | JSON | Public | No |
 
-`proxy-asns.txt` is the odd one out: it is not ranges but origin AS numbers,
-maintained by hand in `curated/proxy-asns.txt` as `AS<number>   # note`, one per
-line. It backs the Guard's `proxy-asn` category, which catches proxy pools that
-rotate inside a reseller's announcement — the range feeds cannot see those.
-Curated, not scraped: a vendor has to be added deliberately.
+## Output
 
-Related upstream datasets (kept in mind for future categories):
-[NetworkCats/IPinfoLite-Download](https://github.com/NetworkCats/IPinfoLite-Download),
-[bgp.tools/anycast-prefixes](https://github.com/bgptools/anycast-prefixes),
-[NetworkCats/Merged-IP-Data](https://github.com/NetworkCats/Merged-IP-Data)
-(the Go merger behind the combined MMDB; we take the block lists instead of its
-93 MB `Merged-IP.mmdb` because the guard only needs ranges).
+Sync writes to `dist/` with separate IPv4/IPv6 files per category:
 
-## Consuming
+```
+dist/vpn/ipv4.txt
+dist/vpn/ipv6.txt
+dist/proxy/ipv4.txt
+dist/proxy/ipv6.txt
+dist/tor/ipv4.txt
+dist/tor/ipv6.txt
+dist/datacenter/ipv4.txt
+dist/datacenter/ipv6.txt
+dist/hosting/ipv4.txt
+dist/hosting/ipv6.txt
+dist/residential/ipv4.txt
+dist/residential/ipv6.txt
+dist/relay/ipv4.txt
+dist/relay/ipv6.txt
+dist/cdn/ipv4.txt
+dist/cdn/ipv6.txt
+dist/threat-intelligence/malicious-ipv4.txt
+dist/threat-intelligence/malicious-ipv6.txt
+```
 
-Stable URL — always the newest successful run:
+A `manifest.json` is generated with version, timestamps, per-category and
+per-source counts, SHA-256 checksums, licenses, and attributions.
+
+## Backward compatibility with Guard SecurityX
+
+Guard SecurityX consumes flat TXT files from GitHub releases. v2 preserves
+compatibility by also publishing legacy flat names at repo root level:
+
+| Legacy file | Source category |
+|-------------|-----------------|
+| `vpn-ipv4.txt`, `vpn-ipv6.txt` | `vpn` |
+| `datacenter-ipv4.txt`, `datacenter-ipv6.txt` | `datacenter` |
+| `proxy-ipv4.txt`, `proxy-ipv6.txt` | `proxy` |
+| `tor-ipv4.txt`, `tor-ipv6.txt` | `tor` |
+| `webhost-ipv4.txt`, `webhost-ipv6.txt` | `hosting` |
+| `cdn-ipv4.txt`, `cdn-ipv6.txt` | `cdn` |
+
+Stable URL (always newest successful release):
 
 ```
 https://github.com/ub01root/securityx-ipdata/releases/latest/download/vpn-ipv4.txt
@@ -67,25 +134,27 @@ https://github.com/ub01root/securityx-ipdata/releases/latest/download/vpn-ipv4.t
 Pinned to an exact run:
 
 ```
-https://github.com/ub01root/securityx-ipdata/releases/download/data-2026.09.27/vpn-ipv4.txt
+https://github.com/ub01root/securityx-ipdata/releases/download/data-2026.12.05/vpn-ipv4.txt
 ```
-
-In securityx-guard, each file is one `provider_source` row; the guard's `txt`
-parser takes plain CIDR lines, v4 and v6 files are separate rows.
-
-## Guardrails in the workflow
-
-- Every expected list must exist, or the run fails without publishing.
-- A list that loses more than half its ranges vs. the previous run is treated
-  as an upstream incident (catches truncated downloads / upstream outages).
-- `manifest.json` records per-source HTTP status, bytes, ETag, Last-Modified and
-  the count of invalid lines that were skipped.
 
 ## Running locally
 
 ```bash
-node sync.mjs            # writes ./out
-node sync.mjs --out=/tmp/ipdata
+# Install nothing: zero dependencies
+node sync.mjs              # writes to ./dist
+node sync.mjs --out=dist   # explicit output dir
+npm test                   # run unit tests
+npm run validate           # tests + build validation
 ```
 
-Requires Node 20+ and no dependencies.
+## Guardians
+
+- Accuracy > quantity of IPs
+- Integrity > publication speed
+- Verified sources > invented sources
+- Compatibility > unnecessary changes
+- Maintainability > unnecessary complexity
+
+## License
+
+MIT. See individual source attributions in `manifest.json`.

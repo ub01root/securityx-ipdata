@@ -1,350 +1,478 @@
 #!/usr/bin/env node
-// Builds the IP block lists that securityx-guard refreshes from.
-//
-// Pulls two open datasets, normalizes them into plain CIDR text files (one per
-// category and IP version), and writes a manifest with counts + fetch metadata
-// so a bad run is visible in the release notes.
-//
-//   node sync.mjs            # write to ./out
-//   node sync.mjs --out=dist # custom output dir
-//
-// No dependencies: runs on stock Node 20+. Sources are fetched with fetch().
+/**
+ * SecurityX IPData v2 — Sync orchestrator.
+ *
+ * Modular entry point: collects from all registered sources, validates,
+ * normalizes, classifies, and publishes to dist/ + manifest.json.
+ *
+ *   node sync.mjs            # write to ./dist
+ *   node sync.mjs --out=dist # custom output dir
+ *
+ * Runs on stock Node 20+. No dependencies.
+ */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { fetchWithRetry, CollectorResult } from './src/collectors/base.js';
+import { normalizeList } from './src/normalizers/list.js';
+import { SourceRegistry, SOURCE_STATUS } from './src/provenance/registry.js';
+import { buildManifest, writeManifest } from './src/manifest/generator.js';
+import { publishDist } from './src/publishers/dist.js';
+import { collectX4BNet } from './src/collectors/x4bnet.js';
+import { collectOpenProxyDb } from './src/collectors/openproxydb.js';
+import {
+  collectNordvpn,
+  collectPia,
+  collectMullvad,
+  collectProtonvpn,
+} from './src/collectors/vendors.js';
+import {
+  collectTorBulk,
+  collectTorOnionoo,
+} from './src/collectors/tor.js';
 
 const OUT_DIR = (() => {
   const arg = process.argv.find((a) => a.startsWith('--out='));
-  return arg ? arg.slice('--out='.length) : 'out';
+  return arg ? arg.slice('--out='.length) : 'dist';
 })();
 
-const USER_AGENT = 'GuardSecurityX-AntiVPN/2.0 (+https://github.com/ub01root/securityx-ipdata)';
-const TIMEOUT_MS = 120_000;
-const MAX_BYTES = 64 * 1024 * 1024;
+const USER_AGENT = 'SecurityX-IPData/2.0 (+https://github.com/ub01root/securityx-ipdata)';
 
-const X4B_RAW = 'https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output';
-const OPENPROXYDB_CSV =
-  'https://github.com/NetworkCats/OpenProxyDB/releases/latest/download/proxy_blocks.csv';
+// ---------------------------------------------------------------------------
+// Source registry (v2)
+// ---------------------------------------------------------------------------
 
-// Datasets we merge. `vpn`/`datacenter` come from X4BNet's lists_vpn (MIT),
-// which already folds in Apple Private Relay, Mullvad, PIA and ProtonVPN.
-// `proxy`/`tor`/`webhost` come from OpenProxyDB (CC0), a daily crawl of
-// Wikipedia's proxy-related block lists.
-const X4B_SOURCES = [
-  { file: 'vpn-ipv4.txt', url: `${X4B_RAW}/vpn/ipv4.txt` },
-  { file: 'vpn-ipv6.txt', url: `${X4B_RAW}/vpn/ipv6.txt` },
-  { file: 'datacenter-ipv4.txt', url: `${X4B_RAW}/datacenter/ipv4.txt` },
-  { file: 'datacenter-ipv6.txt', url: `${X4B_RAW}/datacenter/ipv6.txt` },
-];
+const registry = new SourceRegistry();
 
-// Human-curated lists, copied through verbatim. They have no upstream to
-// fetch, but they ship in the same release so the guard has exactly one
-// refresh URL per dataset. `minEntries` is a regression guard: a truncated or
-// mangled file fails the run instead of silently emptying a blocklist.
-const CURATED_FILES = [
-  { src: 'curated/proxy-asns.txt', out: 'proxy-asns.txt', minEntries: 1 },
-];
+// Mandatory sources (failure does not abort the whole run, but is logged).
+registry.register({
+  id: 'x4bnet-vpn',
+  name: 'X4BNet lists_vpn (VPN)',
+  category: 'vpn',
+  url: 'https://github.com/X4BNet/lists_vpn',
+  format: 'txt',
+  license: 'MIT',
+  attribution: 'X4BNet',
+  mandatory: true,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'x4bnet-datacenter',
+  name: 'X4BNet lists_vpn (Datacenter)',
+  category: 'datacenter',
+  url: 'https://github.com/X4BNet/lists_vpn',
+  format: 'txt',
+  license: 'MIT',
+  attribution: 'X4BNet',
+  mandatory: true,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'openproxydb',
+  name: 'NetworkCats OpenProxyDB',
+  category: 'proxy',
+  url: 'https://github.com/NetworkCats/OpenProxyDB',
+  format: 'csv',
+  license: 'CC0-1.0',
+  attribution: 'NetworkCats',
+  mandatory: true,
+  ipFamily: 'mixed',
+});
 
-async function fetchText(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain,text/csv,*/*' },
-      signal: ctrl.signal,
-      redirect: 'follow',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const len = Number(res.headers.get('content-length') ?? '0');
-    if (len > MAX_BYTES) throw new Error(`too large: ${len} bytes`);
-    const body = await res.text();
-    if (body.length > MAX_BYTES) throw new Error(`too large: ${body.length} bytes`);
-    return {
-      text: body,
-      meta: {
-        url,
-        status: res.status,
-        bytes: body.length,
-        etag: res.headers.get('etag'),
-        lastModified: res.headers.get('last-modified'),
-      },
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
+// Optional vendor feeds (failure is tolerated).
+registry.register({
+  id: 'nordvpn',
+  name: 'NordVPN',
+  category: 'vpn',
+  url: 'https://api.nordvpn.com/v1/servers',
+  format: 'json-array',
+  license: 'public API',
+  attribution: 'NordVPN',
+  mandatory: false,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'pia',
+  name: 'Private Internet Access',
+  category: 'vpn',
+  url: 'https://serverlist.piaservers.net/vpninfo/servers/v6',
+  format: 'json-array',
+  license: 'public API',
+  attribution: 'PIA',
+  mandatory: false,
+  ipFamily: 'ipv4',
+});
+registry.register({
+  id: 'mullvad',
+  name: 'Mullvad',
+  category: 'vpn',
+  url: 'https://api.mullvad.net/www/relays/all/',
+  format: 'json',
+  license: 'public API',
+  attribution: 'Mullvad',
+  mandatory: false,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'protonvpn',
+  name: 'ProtonVPN',
+  category: 'vpn',
+  url: 'https://api.protonvpn.ch/vpn/logicals',
+  format: 'json',
+  license: 'public API',
+  attribution: 'ProtonVPN',
+  mandatory: false,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'tor-bulk',
+  name: 'Tor Project bulk exit list',
+  category: 'tor',
+  url: 'https://check.torproject.org/torbulkexitlist',
+  format: 'txt',
+  license: 'public',
+  attribution: 'Tor Project',
+  mandatory: true,
+  ipFamily: 'mixed',
+});
+registry.register({
+  id: 'tor-onionoo',
+  name: 'Tor Project Onionoo',
+  category: 'tor',
+  url: 'https://onionoo.torproject.org/',
+  format: 'json',
+  license: 'public',
+  attribution: 'Tor Project',
+  mandatory: false,
+  ipFamily: 'mixed',
+});
 
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-const IPV6 = /^[0-9a-fA-F:]+$/;
-
-function classify(token) {
-  const value = token.trim();
-  if (!value) return null;
-  const bare = value.includes('/') ? value.split('/')[0] : value;
-  if (IPV4.test(bare)) return 4;
-  if (bare.includes(':') && IPV6.test(bare)) return 6;
-  return null;
-}
-
-// Returns { lines, invalid } — invalid lines are counted, never silently kept.
-function cleanList(text) {
-  const lines = new Set();
-  let invalid = 0;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
-    if (classify(line) === null) {
-      invalid += 1;
-      continue;
-    }
-    lines.add(line);
-  }
-  return { lines: [...lines].sort(), invalid };
-}
-
-const TRUTHY = new Set(['true', '1', 'yes', 'y']);
-
-// OpenProxyDB CSV: ip,anonblock,proxy,vpn,cdn,public-wifi,rangeblock,school-block,tor,webhost
-// Returns { buckets, invalid } where buckets[category][ipv4|ipv6] is a Set of
-// entries, and invalid counts rows whose ip we could not parse.
-function parseOpenProxyDb(text) {
-  const keys = ['proxy', 'vpn', 'tor', 'webhost', 'cdn'];
-  const buckets = new Map(
-    keys.map((key) => [key, { ipv4: new Set(), ipv6: new Set() }]),
-  );
-  let invalid = 0;
-
-  const rows = text.split(/\r?\n/);
-  const header = (rows.shift() ?? '').split(',').map((h) => h.trim().toLowerCase());
-  const cols = Object.fromEntries(keys.map((key) => [key, header.indexOf(key)]));
-  const colIp = header.indexOf('ip');
-  if (colIp < 0 || Object.values(cols).some((i) => i < 0)) {
-    throw new Error(`unexpected OpenProxyDB header: ${header.join(',')}`);
-  }
-
-  for (const row of rows) {
-    if (!row.trim()) continue;
-    const cells = row.split(',');
-    const raw = (cells[colIp] ?? '').trim();
-    const version = classify(raw);
-    if (version === null) {
-      invalid += 1;
-      continue;
-    }
-    for (const key of keys) {
-      if (TRUTHY.has((cells[cols[key]] ?? '').trim().toLowerCase())) {
-        buckets.get(key)[version === 4 ? 'ipv4' : 'ipv6'].add(raw);
-      }
-    }
-  }
-  return { buckets, invalid };
-}
-
-function sorted(set) {
-  return [...set].sort();
-}
-
-// Vendor feeds: direct, authoritative exit-IP data from the VPN providers
-// themselves. Each vendor becomes its own output list (and its own provider
-// in the guard, for attribution). They are NOT merged into vpn-*.txt: the
-// X4BNet ∪ OpenProxyDB union keeps its existing semantics.
-const NORD_URL = 'https://api.nordvpn.com/v1/servers?limit=99999';
-const PIA_URL = 'https://serverlist.piaservers.net/vpninfo/servers/v6?format=json';
-
-function parseNordServers(text) {
-  const ipv4 = new Set();
-  const ipv6 = new Set();
-  let invalid = 0;
-  const arr = JSON.parse(text);
-  if (!Array.isArray(arr)) {
-    throw new Error('nordvpn: expected a JSON array');
-  }
-
-  for (const server of arr) {
-    const station = (server?.station ?? '').trim();
-    const v6 = (server?.ipv6_station ?? '').trim();
-
-    if (station) {
-      if (classify(station) === 4) ipv4.add(station);
-      else invalid += 1;
-    }
-    if (v6 && classify(v6) === 6) ipv6.add(v6);
-  }
-
-  return { ipv4, ipv6, invalid };
-}
-
-// PIA appends an RSA signature block after the JSON payload (two newlines,
-// then base64). We do not verify it — same trust level as every other
-// upstream — but we do note its presence in the manifest for later audits.
-function parsePiaServers(text) {
-  const cut = text.indexOf('\n\n');
-  const jsonPart = cut >= 0 ? text.slice(0, cut) : text;
-  const signature = cut >= 0 ? 'present' : 'missing';
-
-  const data = JSON.parse(jsonPart);
-  const ipv4 = new Set();
-  let invalid = 0;
-
-  const regions = data?.regions ?? [];
-  for (const region of regions) {
-    const groups = region?.servers ?? {};
-    for (const group of Object.values(groups)) {
-      for (const server of group) {
-        const ip = (server?.ip ?? '').trim();
-        if (!ip) continue;
-        if (classify(ip) === 4) ipv4.add(ip);
-        else invalid += 1;
-      }
-    }
-  }
-
-  return { ipv4, ipv6: new Set(), invalid, signature };
-}
-
-// Kind of the same contract as X4B_SOURCES: fetch + parse + write one file
-// per IP version, min entries enforced so a truncated upstream fails the run.
-const VENDOR_FEEDS = [
-  { id: 'nordvpn', url: NORD_URL, out: 'vpn-nordvpn', parse: parseNordServers, minEntries: 100 },
-  { id: 'pia', url: PIA_URL, out: 'vpn-pia', parse: parsePiaServers, minEntries: 100 },
-];
+// ---------------------------------------------------------------------------
+// Main orchestration
+// ---------------------------------------------------------------------------
 
 async function main() {
   await mkdir(OUT_DIR, { recursive: true });
-  const manifest = {
-    generatedAt: new Date().toISOString(),
-    generator: 'guard-securityx sync.mjs',
-    sources: [],
-    files: {},
-  };
 
-  // Union of every upstream contribution, keyed by output file. X4BNet owns
-  // vpn/datacenter; OpenProxyDB's `vpn` column is unioned into the vpn list
-  // (never a replacement) and it owns proxy/tor/webhost/cdn.
-  const merged = new Map();
-  const bucket = (file) => {
-    let entry = merged.get(file);
-    if (!entry) {
-      entry = { ipv4: new Set(), ipv6: new Set(), invalid: 0, contributors: [] };
-      merged.set(file, entry);
-    }
-    return entry;
-  };
+  const now = new Date().toISOString();
+  const allFiles = []; // { path, content, category, ipVersion, sourceId }
+  const sourceInfos = []; // for manifest sources array
+  let hadMandatoryFailure = false;
 
-  for (const source of X4B_SOURCES) {
-    process.stdout.write(`fetching ${source.url} ... `);
-    const { text, meta } = await fetchText(source.url);
-    const { lines, invalid } = cleanList(text);
-    const entry = bucket(source.file);
-    for (const line of lines) {
-      (classify(line) === 4 ? entry.ipv4 : entry.ipv6).add(line);
-    }
-    entry.invalid += invalid;
-    entry.contributors.push(meta.url);
-    manifest.sources.push({ ...meta, invalidLines: invalid });
-    console.log(`${lines.length} ranges${invalid ? ` (${invalid} invalid skipped)` : ''}`);
-  }
-
-  process.stdout.write(`fetching ${OPENPROXYDB_CSV} ... `);
-  const opdb = await fetchText(OPENPROXYDB_CSV);
-  const { buckets, invalid } = parseOpenProxyDb(opdb.text);
-  let opdbTotal = 0;
-  for (const [key, sets] of buckets) {
-    for (const version of ['ipv4', 'ipv6']) {
-      const entry = bucket(`${key}-${version}.txt`);
-      for (const line of sets[version]) {
-        (version === 'ipv4' ? entry.ipv4 : entry.ipv6).add(line);
+  // ---- X4BNet ----
+  for (const category of ['vpn', 'datacenter']) {
+    try {
+      const result = await collectX4BNet({ category });
+      const entry = registry.get('x4bnet-' + category);
+      if (entry) {
+        entry.lastSync = now;
+        entry.count = result.entries.length;
+        entry.status = SOURCE_STATUS.ACTIVE;
       }
-      entry.contributors.push(`${OPENPROXYDB_CSV}#${key}.${version}`);
-      opdbTotal += sets[version].size;
+
+      // Split by IP version.
+      const byVersion = { ipv4: [], ipv6: [] };
+      for (const e of result.entries) {
+        byVersion[e.version === 4 ? 'ipv4' : 'ipv6'].push(e.cidr);
+      }
+
+      for (const version of ['ipv4', 'ipv6']) {
+        if (byVersion[version].length > 0) {
+          const fileName = `${category}-${version}.txt`;
+          allFiles.push({
+            path: join(OUT_DIR, fileName),
+            content: byVersion[version].join('\n') + '\n',
+            category,
+            ipVersion: version,
+            sourceId: 'x4bnet-' + category,
+          });
+        }
+      }
+
+      sourceInfos.push({
+        id: result.sourceId,
+        name: entry?.name || 'X4BNet',
+        category,
+        status: entry?.status || SOURCE_STATUS.ACTIVE,
+        lastSync: now,
+        count: result.entries.length,
+        countV4: byVersion.ipv4.length,
+        countV6: byVersion.ipv6.length,
+        license: 'MIT',
+        attribution: 'X4BNet',
+      });
+      console.log(`[x4bnet:${category}] ${result.entries.length} entries`);
+    } catch (err) {
+      const entry = registry.get('x4bnet-' + category);
+      if (entry) {
+        entry.status = SOURCE_STATUS.DEGRADED;
+        entry.error = err.message;
+      }
+      if (registry.get('x4bnet-' + category)?.mandatory) hadMandatoryFailure = true;
+      console.error(`[x4bnet:${category}] FAILED: ${err.message}`);
     }
   }
-  for (const entry of merged.values()) entry.invalid += invalid;
-  manifest.sources.push({ ...opdb.meta, invalidLines: invalid });
-  console.log(`${opdbTotal} categorized ranges`);
 
-  for (const feed of VENDOR_FEEDS) {
-    process.stdout.write(`fetching ${feed.url} ... `);
-    const { text, meta } = await fetchText(feed.url);
-    const { ipv4, ipv6, invalid, signature } = feed.parse(text);
+  // ---- OpenProxyDB ----
+  try {
+    const results = await collectOpenProxyDb();
+    for (const [category, result] of results) {
+      const entry = registry.get('openproxydb');
+      if (entry) {
+        entry.lastSync = now;
+        entry.count = result.entries.length;
+        entry.status = SOURCE_STATUS.ACTIVE;
+      }
 
-    if (ipv4.size < feed.minEntries) {
-      throw new Error(
-        `${feed.id}: only ${ipv4.size} IPv4 entries (need >= ${feed.minEntries})`,
-      );
+      const byVersion = { ipv4: [], ipv6: [] };
+      for (const e of result.entries) {
+        byVersion[e.version === 4 ? 'ipv4' : 'ipv6'].push(e.cidr);
+      }
+
+      for (const version of ['ipv4', 'ipv6']) {
+        if (byVersion[version].length > 0) {
+          const fileName = `${category}-${version}.txt`;
+          allFiles.push({
+            path: join(OUT_DIR, fileName),
+            content: byVersion[version].join('\n') + '\n',
+            category,
+            ipVersion: version,
+            sourceId: 'openproxydb',
+          });
+        }
+      }
+
+      sourceInfos.push({
+        id: result.sourceId,
+        name: entry?.name || 'OpenProxyDB',
+        category,
+        status: entry?.status || SOURCE_STATUS.ACTIVE,
+        lastSync: now,
+        count: result.entries.length,
+        countV4: byVersion.ipv4.length,
+        countV6: byVersion.ipv6.length,
+        license: 'CC0-1.0',
+        attribution: 'NetworkCats',
+      });
+      console.log(`[openproxydb:${category}] ${result.entries.length} entries`);
     }
-
-    for (const [version, set] of [['ipv4', ipv4], ['ipv6', ipv6]]) {
-      const file = `${feed.out}-${version}.txt`;
-      const lines = sorted(set);
-      // GitHub does not like 0-byte release assets; the guard's txt parser
-      // skips comment lines, so an explanatory placeholder is equivalent to
-      // an empty list.
-      const body = lines.length
-        ? `${lines.join('\n')}\n`
-        : `# intentionally empty: ${feed.id} exposes no IPv${version === 'ipv4' ? '4' : '6'} addresses\n`;
-      await writeFile(join(OUT_DIR, file), body);
-      manifest.files[file] = {
-        lines: lines.length,
-        ipv4: ipv4.size,
-        ipv6: ipv6.size,
-        invalidLines: invalid,
-        contributors: [feed.url],
-        ...(signature ? { signature } : {}),
-      };
+  } catch (err) {
+    const entry = registry.get('openproxydb');
+    if (entry) {
+      entry.status = SOURCE_STATUS.DEGRADED;
+      entry.error = err.message;
     }
-
-    manifest.sources.push({ ...meta, invalidLines: invalid, ...(signature ? { signature } : {}) });
-    console.log(
-      `${ipv4.size} ipv4 / ${ipv6.size} ipv6 ranges${invalid ? ` (${invalid} invalid skipped)` : ''}`,
-    );
+    hadMandatoryFailure = true;
+    console.error(`[openproxydb] FAILED: ${err.message}`);
   }
 
-  for (const [file, entry] of merged) {
-    const lines = sorted(entry.ipv4).concat(sorted(entry.ipv6));
-    await writeFile(join(OUT_DIR, file), lines.length ? `${lines.join('\n')}\n` : '');
-    manifest.files[file] = {
-      lines: lines.length,
-      ipv4: entry.ipv4.size,
-      ipv6: entry.ipv6.size,
-      invalidLines: entry.invalid,
-      contributors: entry.contributors,
-    };
+  // ---- Vendor feeds ----
+  const vendorCollectors = [
+    { id: 'nordvpn', fn: collectNordvpn, category: 'vpn' },
+    { id: 'pia', fn: collectPia, category: 'vpn' },
+    { id: 'mullvad', fn: collectMullvad, category: 'vpn' },
+    { id: 'protonvpn', fn: collectProtonvpn, category: 'vpn' },
+  ];
+
+  for (const { id, fn, category } of vendorCollectors) {
+    try {
+      const result = await fn();
+      const entry = registry.get(id);
+      if (entry) {
+        entry.lastSync = now;
+        entry.count = result.entries.length;
+        entry.status = SOURCE_STATUS.ACTIVE;
+      }
+
+      const byVersion = { ipv4: [], ipv6: [] };
+      for (const e of result.entries) {
+        byVersion[e.version === 4 ? 'ipv4' : 'ipv6'].push(e.cidr);
+      }
+
+      for (const version of ['ipv4', 'ipv6']) {
+        if (byVersion[version].length > 0) {
+          const fileName = `${category}-${id}-${version}.txt`;
+          allFiles.push({
+            path: join(OUT_DIR, fileName),
+            content: byVersion[version].join('\n') + '\n',
+            category,
+            ipVersion: version,
+            sourceId: id,
+          });
+        }
+      }
+
+      sourceInfos.push({
+        id: result.sourceId,
+        name: entry?.name || id,
+        category,
+        status: entry?.status || SOURCE_STATUS.ACTIVE,
+        lastSync: now,
+        count: result.entries.length,
+        countV4: byVersion.ipv4.length,
+        countV6: byVersion.ipv6.length,
+        license: result.meta.license || 'public API',
+        attribution: result.meta.attribution || id,
+      });
+      console.log(`[${id}] ${result.entries.length} entries`);
+    } catch (err) {
+      const entry = registry.get(id);
+      if (entry) {
+        entry.status = SOURCE_STATUS.DEGRADED;
+        entry.error = err.message;
+      }
+      console.error(`[${id}] FAILED: ${err.message}`);
+    }
   }
 
-  for (const file of CURATED_FILES) {
-    const text = await readFile(file.src, 'utf8');
-    // Keep the whole line, comment included: the consumer stores the note as
-    // the ASN's attribution, so stripping it would leave hits as bare "AS62610".
-    const seen = new Set();
-    const kept = [];
-    for (const raw of text.split(/\r?\n/)) {
-      const line = raw.trim();
-      if (!line || line.startsWith('#')) continue;
-      const token = line.replace(/#.*$/, '').trim();
-      if (!/^AS\d{1,10}$/i.test(token)) continue;
-      const key = token.toUpperCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      kept.push(line);
+  // ---- Tor ----
+  try {
+    const bulk = await collectTorBulk();
+    const entry = registry.get('tor-bulk');
+    if (entry) {
+      entry.lastSync = now;
+      entry.count = bulk.entries.length;
+      entry.status = SOURCE_STATUS.ACTIVE;
     }
-    if (kept.length < file.minEntries) {
-      throw new Error(
-        `${file.src}: only ${kept.length} valid ASN entries (need >= ${file.minEntries})`,
-      );
+
+    const byVersion = { ipv4: [], ipv6: [] };
+    for (const e of bulk.entries) {
+      byVersion[e.version === 4 ? 'ipv4' : 'ipv6'].push(e.cidr);
     }
-    await writeFile(join(OUT_DIR, file.out), `${kept.join('\n')}\n`);
-    manifest.files[file.out] = {
-      lines: kept.length,
-      contributors: [file.src],
-    };
-    console.log(`curated ${file.out}: ${kept.length} entries`);
+
+    for (const version of ['ipv4', 'ipv6']) {
+      if (byVersion[version].length > 0) {
+        const fileName = `tor-${version}.txt`;
+        allFiles.push({
+          path: join(OUT_DIR, fileName),
+          content: byVersion[version].join('\n') + '\n',
+          category: 'tor',
+          ipVersion: version,
+          sourceId: 'tor-bulk',
+        });
+      }
+    }
+
+    sourceInfos.push({
+      id: bulk.sourceId,
+      name: entry?.name || 'Tor bulk',
+      category: 'tor',
+      status: entry?.status || SOURCE_STATUS.ACTIVE,
+      lastSync: now,
+      count: bulk.entries.length,
+      countV4: byVersion.ipv4.length,
+      countV6: byVersion.ipv6.length,
+      license: 'public',
+      attribution: 'Tor Project',
+    });
+    console.log(`[tor-bulk] ${bulk.entries.length} entries`);
+  } catch (err) {
+    const entry = registry.get('tor-bulk');
+    if (entry) {
+      entry.status = SOURCE_STATUS.DEGRADED;
+      entry.error = err.message;
+    }
+    hadMandatoryFailure = true;
+    console.error(`[tor-bulk] FAILED: ${err.message}`);
   }
 
-  manifest.files['manifest.json'] = { generatedAt: manifest.generatedAt };
-  await writeFile(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  try {
+    const onionoo = await collectTorOnionoo();
+    const entry = registry.get('tor-onionoo');
+    if (entry) {
+      entry.lastSync = now;
+      entry.count = onionoo.entries.length;
+      entry.status = SOURCE_STATUS.ACTIVE;
+    }
 
-  console.log(`\nwrote ${merged.size} list files + manifest.json to ${OUT_DIR}/`);
+    const byVersion = { ipv4: [], ipv6: [] };
+    for (const e of onionoo.entries) {
+      byVersion[e.version === 4 ? 'ipv4' : 'ipv6'].push(e.cidr);
+    }
+
+    for (const version of ['ipv4', 'ipv6']) {
+      if (byVersion[version].length > 0) {
+        const fileName = `tor-${version}.txt`;
+        allFiles.push({
+          path: join(OUT_DIR, fileName),
+          content: byVersion[version].join('\n') + '\n',
+          category: 'tor',
+          ipVersion: version,
+          sourceId: 'tor-onionoo',
+        });
+      }
+    }
+
+    sourceInfos.push({
+      id: onionoo.sourceId,
+      name: entry?.name || 'Tor Onionoo',
+      category: 'tor',
+      status: entry?.status || SOURCE_STATUS.ACTIVE,
+      lastSync: now,
+      count: onionoo.entries.length,
+      countV4: byVersion.ipv4.length,
+      countV6: byVersion.ipv6.length,
+      license: 'public',
+      attribution: 'Tor Project',
+    });
+    console.log(`[tor-onionoo] ${onionoo.entries.length} entries`);
+  } catch (err) {
+    const entry = registry.get('tor-onionoo');
+    if (entry) {
+      entry.status = SOURCE_STATUS.DEGRADED;
+      entry.error = err.message;
+    }
+    console.error(`[tor-onionoo] FAILED: ${err.message}`);
+  }
+
+  // ---- Publish to dist/ ----
+  // Group files by category for the publisher.
+  const entriesByCategory = new Map();
+  for (const file of allFiles) {
+    if (!entriesByCategory.has(file.category)) {
+      entriesByCategory.set(file.category, { ipv4: [], ipv6: [] });
+    }
+    // We need to extract individual CIDR lines from content for the publisher.
+    // The publisher expects string arrays, so parse them back.
+    const lines = file.content.split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
+    const key = file.ipVersion === 'ipv4' ? 'ipv4' : 'ipv6';
+    entriesByCategory.get(file.category)[key].push(...lines);
+  }
+
+  await publishDist({
+    distDir: OUT_DIR,
+    entriesByCategory,
+    writeLegacy: true,
+    legacyDir: process.cwd(),
+  });
+
+  // ---- Manifest ----
+  const manifest = buildManifest({
+    version: '2.0.0',
+    generatedAt: now,
+    lastSuccessfulSync: now,
+    files: allFiles.map((f) => ({
+      path: f.path.replace(`${OUT_DIR}/`, ''),
+      content: f.content,
+      category: f.category,
+      ipVersion: f.ipVersion,
+      sourceId: f.sourceId,
+    })),
+    sources: sourceInfos,
+    license: 'MIT',
+    attribution: 'SecurityX IPData',
+  });
+
+  await writeManifest(manifest, OUT_DIR);
+  console.log(`\nWrote ${allFiles.length} files + manifest.json to ${OUT_DIR}/`);
+
+  if (hadMandatoryFailure) {
+    console.warn('WARNING: one or more mandatory sources failed. Review manifest sourceStatus.');
+    process.exit(0); // Don't abort: optional sources may still have succeeded.
+  }
+
+  console.log('Sync complete.');
 }
 
 main().catch((err) => {

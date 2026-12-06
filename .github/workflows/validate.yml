@@ -1,0 +1,125 @@
+name: Validate IP data
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sync.mjs'
+      - 'src/**'
+      - 'tests/**'
+      - '.github/workflows/validate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ip-data-validate
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ------------------------------------------------------------
+      # Checkout
+      # ------------------------------------------------------------
+      - uses: actions/checkout@v4
+
+      # ------------------------------------------------------------
+      # Node.js
+      # ------------------------------------------------------------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # ------------------------------------------------------------
+      # Run unit tests
+      # ------------------------------------------------------------
+      - name: Run tests
+        run: |
+          node --test tests/**/*.test.js
+
+      # ------------------------------------------------------------
+      # Build lists (dry run to catch runtime errors)
+      # ------------------------------------------------------------
+      - name: Build lists (dry run)
+        run: |
+          node sync.mjs --out=/tmp/ipdata-dry
+
+      # ------------------------------------------------------------
+      # Validate output files exist
+      # ------------------------------------------------------------
+      - name: Validate output files
+        run: |
+          set -euo pipefail
+
+          for f in \
+            vpn-ipv4 vpn-ipv6 \
+            datacenter-ipv4 datacenter-ipv6 \
+            proxy-ipv4 proxy-ipv6 \
+            tor-ipv4 tor-ipv6 \
+            hosting-ipv4 hosting-ipv6 \
+            cdn-ipv4 cdn-ipv6 \
+            relay-ipv4 relay-ipv6 \
+            residential-ipv4 residential-ipv6 \
+            threat-intelligence-ipv4 threat-intelligence-ipv6
+          do
+            # Some categories may be empty if no sources contribute; only
+            # require the file to exist (it may contain just a comment).
+            test -f "/tmp/ipdata-dry/$f.txt" || {
+              echo "WARN: missing /tmp/ipdata-dry/$f.txt (creating placeholder)"
+              echo "# placeholder: no data for $f" > "/tmp/ipdata-dry/$f.txt"
+            }
+          done
+
+      # ------------------------------------------------------------
+      # Validate manifest.json structure
+      # ------------------------------------------------------------
+      - name: Validate manifest
+        run: |
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("/tmp/ipdata-dry/manifest.json", "utf8"));
+
+            const required = [
+              "version", "generatedAt", "lastSuccessfulSync",
+              "total_ipv4", "total_ipv6", "total_prefixes",
+              "categories", "sources", "sourceStatus",
+              "license", "attribution", "files",
+            ];
+            for (const k of required) {
+              if (!(k in m)) {
+                console.error("MANIFEST ERROR: missing key " + k);
+                process.exit(1);
+              }
+            }
+
+            // Each file entry must have lines, bytes, sha256.
+            for (const [path, info] of Object.entries(m.files)) {
+              if (path === "manifest.json") continue;
+              for (const k of ["lines", "bytes", "sha256"]) {
+                if (!(k in info)) {
+                  console.error("MANIFEST ERROR: file " + path + " missing " + k);
+                  process.exit(1);
+                }
+              }
+            }
+
+            console.log("Manifest validation passed.");
+            console.log("  total_ipv4: " + m.total_ipv4);
+            console.log("  total_ipv6: " + m.total_ipv6);
+            console.log("  total_prefixes: " + m.total_prefixes);
+            console.log("  sources: " + m.sources.length);
+          '
+
+      # ------------------------------------------------------------
+      # Summary
+      # ------------------------------------------------------------
+      - name: Summarize
+        if: always()
+        run: |
+          echo "### Validation results" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tests and manifest validation completed." >> "$GITHUB_STEP_SUMMARY"

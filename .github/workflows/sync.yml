@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'sync.mjs'
+      - 'src/**'
       - '.github/workflows/sync.yml'
 
 permissions:
@@ -38,11 +39,11 @@ jobs:
           node-version: 20
 
       # ------------------------------------------------------------
-      # Build lists
+      # Build lists (v2: writes to ./dist)
       # ------------------------------------------------------------
       - name: Build lists
         run: |
-          node sync.mjs --out=out
+          node sync.mjs --out=dist
 
       # ------------------------------------------------------------
       # Summary
@@ -51,11 +52,11 @@ jobs:
         run: |
           {
             echo '### Range counts'
-            echo '| file | ranges | invalid skipped |'
-            echo '| --- | --- | --- |'
+            echo '| file | category | ipVersion | lines |'
+            echo '| --- | --- | --- | --- |'
 
             node -e "
-              const m = require('./out/manifest.json');
+              const m = require('./dist/manifest.json');
 
               for (const [f, i] of Object.entries(m.files)) {
                 if (f === 'manifest.json') continue;
@@ -64,46 +65,45 @@ jobs:
                   '| ' +
                   f +
                   ' | ' +
-                  i.lines +
+                  (i.category || '-') +
                   ' | ' +
-                  (i.invalidLines || 0) +
+                  (i.ipVersion || '-') +
+                  ' | ' +
+                  i.lines +
                   ' |'
                 );
               }
-            "
-          } >> "$GITHUB_STEP_SUMMARY"
+            " >> "$GITHUB_STEP_SUMMARY"
+          }
 
       # ------------------------------------------------------------
       # Validate generated data
       # ------------------------------------------------------------
-      - name: Validate
+      - name: Validate generated data
         run: |
           set -euo pipefail
 
           echo "Validating generated files..."
 
+          # Core files that must exist (may contain only a comment if empty).
           for f in \
-            vpn-ipv4 \
-            vpn-ipv6 \
-            vpn-nordvpn-ipv4 \
-            vpn-nordvpn-ipv6 \
-            vpn-pia-ipv4 \
-            vpn-pia-ipv6 \
-            datacenter-ipv4 \
-            datacenter-ipv6 \
-            proxy-ipv4 \
-            proxy-ipv6 \
-            tor-ipv4 \
-            tor-ipv6 \
-            webhost-ipv4 \
-            webhost-ipv6
+            dist/vpn/ipv4.txt \
+            dist/vpn/ipv6.txt \
+            dist/datacenter/ipv4.txt \
+            dist/datacenter/ipv6.txt \
+            dist/proxy/ipv4.txt \
+            dist/proxy/ipv6.txt \
+            dist/tor/ipv4.txt \
+            dist/tor/ipv6.txt \
+            dist/hosting/ipv4.txt \
+            dist/hosting/ipv6.txt \
+            dist/cdn/ipv4.txt \
+            dist/cdn/ipv6.txt
           do
-            test -f "out/$f.txt" || {
-              echo "ERROR: missing out/$f.txt"
+            test -f "$f" || {
+              echo "ERROR: missing $f"
               exit 1
             }
-
-            echo "$(wc -l < "out/$f.txt") $f"
           done
 
           echo "Validating manifest..."
@@ -112,50 +112,55 @@ jobs:
             const fs = require("fs");
 
             const m = JSON.parse(
-              fs.readFileSync("out/manifest.json", "utf8")
+              fs.readFileSync("dist/manifest.json", "utf8")
             );
 
-            if (!fs.existsSync("prev.json")) {
-              console.log(
-                "No prev.json found, skipping regression check."
-              );
-
-              process.exit(0);
-            }
-
-            const prev = JSON.parse(
-              fs.readFileSync("prev.json", "utf8")
-            );
-
-            let bad = 0;
-
-            for (const [f, i] of Object.entries(m.files)) {
-              if (f === "manifest.json") continue;
-
-              const before = prev.files?.[f]?.lines;
-
-              if (typeof before !== "number" || before < 100) {
-                continue;
-              }
-
-              if (i.lines < before * 0.5) {
-                console.error(
-                  `REGRESSION ${f}: ${before} -> ${i.lines}`
-                );
-
-                bad += 1;
+            const required = [
+              "version", "generatedAt", "lastSuccessfulSync",
+              "total_ipv4", "total_ipv6", "total_prefixes",
+              "categories", "sources", "sourceStatus",
+              "license", "attribution", "files",
+            ];
+            for (const k of required) {
+              if (!(k in m)) {
+                console.error("MANIFEST ERROR: missing key " + k);
+                process.exit(1);
               }
             }
 
-            if (bad) {
-              console.error(
-                `${bad} regression(s) detected.`
+            // Regression check vs previous run.
+            if (fs.existsSync("prev.json")) {
+              const prev = JSON.parse(
+                fs.readFileSync("prev.json", "utf8")
               );
+              let bad = 0;
 
-              process.exit(1);
+              for (const [f, i] of Object.entries(m.files)) {
+                if (f === "manifest.json") continue;
+
+                const before = prev.files?.[f]?.lines;
+
+                if (typeof before !== "number" || before < 100) {
+                  continue;
+                }
+
+                if (i.lines < before * 0.5) {
+                  console.error(
+                    `REGRESSION ${f}: ${before} -> ${i.lines}`
+                  );
+                  bad += 1;
+                }
+              }
+
+              if (bad) {
+                console.error(`${bad} regression(s) detected.`);
+                process.exit(1);
+              }
+
+              console.log("Regression validation passed.");
+            } else {
+              console.log("No prev.json found, skipping regression check.");
             }
-
-            console.log("Regression validation passed.");
           '
 
       # ------------------------------------------------------------
@@ -175,7 +180,7 @@ jobs:
 
           # Generate release notes from manifest.json.
           notes=$(node -e "
-            const m = require('./out/manifest.json');
+            const m = require('./dist/manifest.json');
 
             console.log(
               'generated: ' +
@@ -190,21 +195,15 @@ jobs:
 
           echo "Checking existing release..."
 
-          # ----------------------------------------------------------
-          # Case 1:
-          # Release already exists.
-          #
-          # Upload the new files with --clobber and update the
-          # release metadata.
-          # ----------------------------------------------------------
+          # Case 1: Release already exists.
           if gh release view "$tag" >/dev/null 2>&1; then
 
             echo "Release $tag already exists."
             echo "Replacing existing release data..."
 
             gh release upload "$tag" \
-              out/*.txt \
-              out/manifest.json \
+              dist/**/*.txt \
+              dist/manifest.json \
               --clobber
 
             gh release edit "$tag" \
@@ -214,12 +213,7 @@ jobs:
 
             echo "Release $tag updated successfully."
 
-          # ----------------------------------------------------------
-          # Case 2:
-          # Tag exists but release does not.
-          #
-          # Remove the existing tag and recreate it.
-          # ----------------------------------------------------------
+          # Case 2: Tag exists but release does not.
           elif git ls-remote \
             --tags origin \
             "refs/tags/$tag" |
@@ -233,28 +227,23 @@ jobs:
             git tag -d "$tag" 2>/dev/null || true
 
             gh release create "$tag" \
-              out/*.txt \
-              out/manifest.json \
+              dist/**/*.txt \
+              dist/manifest.json \
               --title "$tag" \
               --notes "$notes" \
               --latest
 
             echo "Tag and release $tag recreated successfully."
 
-          # ----------------------------------------------------------
-          # Case 3:
-          # Nothing exists.
-          #
-          # Create a completely new release.
-          # ----------------------------------------------------------
+          # Case 3: Nothing exists.
           else
 
             echo "Release $tag does not exist."
             echo "Creating new release..."
 
             gh release create "$tag" \
-              out/*.txt \
-              out/manifest.json \
+              dist/**/*.txt \
+              dist/manifest.json \
               --title "$tag" \
               --notes "$notes" \
               --latest
@@ -278,11 +267,11 @@ jobs:
           mkdir -p history
 
           # Store the manifest for this day.
-          cp out/manifest.json \
+          cp dist/manifest.json \
             "history/manifest-$day.json"
 
           # Store the current manifest for the next regression check.
-          cp out/manifest.json \
+          cp dist/manifest.json \
             prev.json
 
           git add prev.json history

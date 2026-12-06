@@ -1,14 +1,31 @@
 {
   "name": "securityx-ipdata",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Self-hosted IP block lists (vpn, datacenter, proxy, tor, webhost) for Guard SecurityX - System Anti-VPN Global",
+  "description": "SecurityX IPData v2 — modular IP intelligence pipeline for Guard SecurityX - System Anti-VPN Global",
   "type": "module",
   "scripts": {
-    "sync": "node sync.mjs"
+    "sync": "node sync.mjs",
+    "sync:dist": "node sync.mjs --out=dist",
+    "test": "node --test tests/**/*.test.js",
+    "validate": "node --test tests/**/*.test.js && node sync.mjs --out=/tmp/ipdata-validate"
   },
   "engines": {
     "node": ">=20"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ub01root/securityx-ipdata.git"
+  },
+  "keywords": [
+    "securityx",
+    "ipdata",
+    "vpn",
+    "proxy",
+    "tor",
+    "blocklist",
+    "ip-intelligence",
+    "minecraft"
+  ]
 }

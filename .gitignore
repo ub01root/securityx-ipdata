@@ -1,2 +1,10 @@
 out/
+dist/
 node_modules/
+*.txt
+!curated/**/*.txt
+!src/**/*.txt
+!tests/**/*.txt
+manifest.json
+prev.json
+history/
