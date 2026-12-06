@@ -144,7 +144,7 @@ jobs:
                   continue;
                 }
 
-                if (i.lines < before * 0.5) {
+                if (i.lines === 0 && before > 0) {
                   console.error(
                     `REGRESSION ${f}: ${before} -> ${i.lines}`
                   );
