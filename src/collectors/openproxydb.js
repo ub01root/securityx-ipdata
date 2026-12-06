@@ -6,7 +6,7 @@
  */
 
 import { fetchWithRetry, CollectorResult } from './base.js';
-import { normalizeList } from '../normalizers/list.js';
+import { validateIp } from '../validators/ip.js';
 
 const CSV_URL =
   'https://github.com/NetworkCats/OpenProxyDB/releases/latest/download/proxy_blocks.csv';
@@ -19,9 +19,12 @@ const CATEGORY_KEYS = ['proxy', 'vpn', 'tor', 'webhost', 'cdn'];
  * Collector for OpenProxyDB.
  *
  * Output: CollectorResult per category. The caller decides how to merge.
+ *
+ * @param {Object} opts - options
+ * @param {Function} [opts.fetchFn] - optional fetch function for testing (defaults to fetchWithRetry)
  */
-export async function collectOpenProxyDb() {
-  const result = await fetchWithRetry(CSV_URL);
+export async function collectOpenProxyDb({ fetchFn = fetchWithRetry } = {}) {
+  const result = await fetchFn(CSV_URL);
 
   const rows = result.text.split(/\r?\n/);
   const header = (rows.shift() ?? '').split(',').map((h) => h.trim().toLowerCase());
@@ -48,14 +51,13 @@ export async function collectOpenProxyDb() {
       continue;
     }
 
-    // Detect IP version.
-    const isV4 = rawIp.includes('.') && /^\d{1,3}(\.\d{1,3}){3}$/.test(rawIp);
-    const isV6 = rawIp.includes(':') && /^[0-9a-fA-F:]+$/.test(rawIp);
-    if (!isV4 && !isV6) {
+    // Detect IP version using the shared validator (handles CIDR notation).
+    const validation = validateIp(rawIp, { allowReserved: true });
+    if (!validation.valid) {
       invalid += 1;
       continue;
     }
-    const version = isV4 ? 4 : 6;
+    const version = validation.version;
 
     for (const key of CATEGORY_KEYS) {
       const val = (cells[cols[key]] ?? '').trim().toLowerCase();
