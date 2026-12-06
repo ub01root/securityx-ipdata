@@ -10,7 +10,8 @@ import { fetchWithRetry, CollectorResult } from './base.js';
 import { validateIp } from '../validators/ip.js';
 
 const TOR_BULK_URL = 'https://check.torproject.org/torbulkexitlist';
-const ONIONOO_URL = 'https://onionoo.torproject.org/details?type=relay&running=true';
+// flag=Exit limits to exit nodes only; limit=5000 enables pagination.
+const ONIONOO_URL = 'https://onionoo.torproject.org/details?type=relay&running=true&flag=Exit&limit=5000';
 
 /**
  * Collect Tor exit nodes from the bulk exit list (plain text).
@@ -80,12 +81,34 @@ async function collectTorOnionoo() {
     const exitsV4 = relay?.exit_addresses ?? [];
     const exitsV6 = relay?.exit_addresses_v6 ?? [];
 
+    // Also extract IP from or_addresses (format "ip:port").
+    const orAddresses = relay?.or_addresses ?? [];
+    const orV4 = [];
+    const orV6 = [];
+    for (const addr of orAddresses) {
+      const match = addr.match(/^([0-9a-fA-F:.]+):\d+$/);
+      if (match) {
+        if (match[1].includes(':')) orV6.push(match[1]);
+        else orV4.push(match[1]);
+      }
+    }
+
     for (const ip of exitsV4) {
       const v = validateIp(ip, { allowReserved: false });
       if (v.valid && v.version === 4) ipv4.add(ip);
       else invalid += 1;
     }
     for (const ip of exitsV6) {
+      const v = validateIp(ip, { allowReserved: false });
+      if (v.valid && v.version === 6) ipv6.add(ip);
+      else invalid += 1;
+    }
+    for (const ip of orV4) {
+      const v = validateIp(ip, { allowReserved: false });
+      if (v.valid && v.version === 4) ipv4.add(ip);
+      else invalid += 1;
+    }
+    for (const ip of orV6) {
       const v = validateIp(ip, { allowReserved: false });
       if (v.valid && v.version === 6) ipv6.add(ip);
       else invalid += 1;

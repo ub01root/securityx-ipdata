@@ -51,12 +51,23 @@ function parsePiaServer(server) {
 /**
  * Extract IPv4/IPv6 from a Mullvad relay object.
  */
+/**
+ * Extract IPv4/IPv6 from a Mullvad relay object.
+ * Mullvad API v1 returns fields: ipv4_addr_in, ipv6_addr_in, active, type.
+ * Only active WireGuard relays are included (skip bridges, inactive).
+ */
 function parseMullvadRelay(relay) {
   const ipv4 = [];
   const ipv6 = [];
-  // Mullvad relays have an "ipv4" and "ipv6" field in some API versions.
-  const v4 = (relay?.ipv4 ?? '').trim();
-  const v6 = (relay?.ipv6 ?? '').trim();
+
+  // Only include active WireGuard relays (skip bridges, inactive).
+  if (relay?.active !== true || relay?.type !== 'wireguard') {
+    return { ipv4, ipv6 };
+  }
+
+  const v4 = (relay?.ipv4_addr_in ?? '').trim();
+  const v6 = (relay?.ipv6_addr_in ?? '').trim();
+
   if (v4) {
     const v = validateIp(v4);
     if (v.valid && v.version === 4) ipv4.push(v4);
@@ -199,8 +210,8 @@ async function collectMullvad() {
   const ipv6 = new Set();
   let invalid = 0;
 
-  // Mullvad API returns an object keyed by relay name, or an array.
-  const relays = Array.isArray(data) ? data : Object.values(data ?? {});
+  // Mullvad API returns a JSON array of relay objects.
+  const relays = Array.isArray(data) ? data : [];
   for (const relay of relays) {
     const { ipv4: v4, ipv6: v6 } = parseMullvadRelay(relay);
     for (const ip of v4) ipv4.add(ip);
