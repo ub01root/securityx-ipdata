@@ -447,6 +447,33 @@ async function main() {
     legacyDir: OUT_DIR,
   });
 
+  // Per-vendor files (vpn-nordvpn-ipv4.txt, vpn-pia-ipv4.txt,
+  // vpn-mullvad-ipv*.txt, ...): Guard SecurityX registers attributed
+  // providers against these exact release asset names, so write them
+  // as flat files in the output dir alongside the category unions.
+  const VENDOR_SOURCE_IDS = new Set(['nordvpn', 'pia', 'mullvad', 'protonvpn']);
+  for (const file of allFiles) {
+    if (!VENDOR_SOURCE_IDS.has(file.sourceId)) continue;
+    const baseName = file.path.split(/[\\/]/).pop();
+    await writeFile(join(OUT_DIR, baseName), file.content);
+  }
+  // Some vendors expose no IPv6 (PIA) or no IPv4: write comment placeholders
+  // so Guard's per-version sources never 404.
+  for (const id of VENDOR_SOURCE_IDS) {
+    for (const version of ['ipv4', 'ipv6']) {
+      const name = `vpn-${id}-${version}.txt`;
+      const exists = allFiles.some(
+        (f) => f.sourceId === id && f.ipVersion === version,
+      );
+      if (!exists) {
+        await writeFile(
+          join(OUT_DIR, name),
+          `# intentionally empty: ${id} exposes no IPv${version === 'ipv4' ? '4' : '6'} addresses\n`,
+        );
+      }
+    }
+  }
+
   // ---- Manifest ----
   // Build the manifest from the actual published (unioned) dist files,
   // not from per-source fragments: several sources contribute to the same
