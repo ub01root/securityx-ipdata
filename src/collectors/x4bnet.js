@@ -44,7 +44,12 @@ export async function collectX4BNet({ category }) {
     for (const cidr of normalized.toArray()) {
       const key = `${version}|${cidr}`;
       if (!allEntries.has(key)) {
-        allEntries.set(key, { cidr, original: cidr, source: 'x4bnet' });
+        allEntries.set(key, {
+          cidr,
+          original: cidr,
+          source: 'x4bnet',
+          version: version === 'ipv4' ? 4 : 6,
+        });
       }
     }
 

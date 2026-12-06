@@ -10,7 +10,7 @@
  * when a provider is temporarily unavailable.
  */
 
-import { writeFile, mkdir, access } from 'node:fs/promises';
+import { writeFile, readFile, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -25,6 +25,7 @@ const LEGACY_MAP = {
   proxy: ['proxy-ipv4.txt', 'proxy-ipv6.txt'],
   tor: ['tor-ipv4.txt', 'tor-ipv6.txt'],
   hosting: ['webhost-ipv4.txt', 'webhost-ipv6.txt'],
+  webhost: ['webhost-ipv4.txt', 'webhost-ipv6.txt'],
   cdn: ['cdn-ipv4.txt', 'cdn-ipv6.txt'],
 };
 
@@ -65,8 +66,10 @@ export async function publishDist({
   const published = [];
 
   for (const [category, versions] of entriesByCategory) {
-    for (const [version, entries] of Object.entries(versions)) {
-      if (!entries || entries.length === 0) continue;
+    for (const [version, rawEntries] of Object.entries(versions)) {
+      if (!rawEntries || rawEntries.length === 0) continue;
+      // Dedupe across contributing sources before writing.
+      const entries = [...new Set(rawEntries)];
 
       const catDir = join(distDir, category);
       await mkdir(catDir, { recursive: true });

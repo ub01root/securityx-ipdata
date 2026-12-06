@@ -440,25 +440,48 @@ async function main() {
     entriesByCategory.get(file.category)[key].push(...lines);
   }
 
-  await publishDist({
+  const published = await publishDist({
     distDir: OUT_DIR,
     entriesByCategory,
     writeLegacy: true,
-    legacyDir: process.cwd(),
+    legacyDir: OUT_DIR,
   });
 
   // ---- Manifest ----
+  // Build the manifest from the actual published (unioned) dist files,
+  // not from per-source fragments: several sources contribute to the same
+  // category file, and per-source entries would overwrite each other.
+  const outPosix = OUT_DIR.split('\\').join('/').replace(/\/$/, '');
+  const manifestFiles = [];
+  const seenPaths = new Set();
+  for (const p of published) {
+    if (p.legacy) continue;
+    const posixPath = p.path.split('\\').join('/');
+    const relPath = posixPath.startsWith(`${outPosix}/`)
+      ? posixPath.slice(outPosix.length + 1)
+      : posixPath;
+    if (seenPaths.has(relPath)) continue;
+    seenPaths.add(relPath);
+    let content = '';
+    try {
+      content = await readFile(p.path, 'utf8');
+    } catch {
+      continue;
+    }
+    manifestFiles.push({
+      path: relPath,
+      content,
+      category: p.category,
+      ipVersion: p.ipVersion,
+      sourceId: p.sourceId,
+    });
+  }
+
   const manifest = buildManifest({
     version: '2.0.0',
     generatedAt: now,
     lastSuccessfulSync: now,
-    files: allFiles.map((f) => ({
-      path: f.path.replace(`${OUT_DIR}/`, ''),
-      content: f.content,
-      category: f.category,
-      ipVersion: f.ipVersion,
-      sourceId: f.sourceId,
-    })),
+    files: manifestFiles,
     sources: sourceInfos,
     license: 'MIT',
     attribution: 'SecurityX IPData',

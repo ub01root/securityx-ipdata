@@ -202,6 +202,7 @@ jobs:
             echo "Replacing existing release data..."
 
             gh release upload "$tag" \
+              dist/*.txt \
               dist/**/*.txt \
               dist/manifest.json \
               --clobber
@@ -227,6 +228,7 @@ jobs:
             git tag -d "$tag" 2>/dev/null || true
 
             gh release create "$tag" \
+              dist/*.txt \
               dist/**/*.txt \
               dist/manifest.json \
               --title "$tag" \
@@ -242,6 +244,7 @@ jobs:
             echo "Creating new release..."
 
             gh release create "$tag" \
+              dist/*.txt \
               dist/**/*.txt \
               dist/manifest.json \
               --title "$tag" \
