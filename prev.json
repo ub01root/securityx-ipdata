@@ -1,39 +1,39 @@
 {
   "version": "2.0.0",
-  "generatedAt": "2026-12-16T13:20:54.282Z",
-  "lastSuccessfulSync": "2026-12-16T13:20:54.282Z",
-  "total_ipv4": 145784,
-  "total_ipv6": 22853,
-  "total_prefixes": 168637,
+  "generatedAt": "2026-12-17T08:15:43.100Z",
+  "lastSuccessfulSync": "2026-12-17T08:15:43.100Z",
+  "total_ipv4": 145854,
+  "total_ipv6": 22826,
+  "total_prefixes": 168680,
   "categories": {
     "vpn": {
-      "ipv4": 23578,
-      "ipv6": 1369,
-      "total": 24947,
+      "ipv4": 23618,
+      "ipv6": 1356,
+      "total": 24974,
       "sources": []
     },
     "datacenter": {
-      "ipv4": 46016,
-      "ipv6": 8565,
-      "total": 54581,
+      "ipv4": 46012,
+      "ipv6": 8551,
+      "total": 54563,
       "sources": []
     },
     "proxy": {
-      "ipv4": 50579,
+      "ipv4": 50593,
       "ipv6": 9309,
-      "total": 59888,
+      "total": 59902,
       "sources": []
     },
     "tor": {
-      "ipv4": 1460,
+      "ipv4": 1471,
       "ipv6": 23,
-      "total": 1483,
+      "total": 1494,
       "sources": []
     },
     "webhost": {
-      "ipv4": 23954,
+      "ipv4": 23963,
       "ipv6": 3546,
-      "total": 27500,
+      "total": 27509,
       "sources": []
     },
     "cdn": {
@@ -73,10 +73,10 @@
       "name": "X4BNet lists_vpn (VPN)",
       "category": "vpn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 12131,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 12126,
       "countV4": 11372,
-      "countV6": 759,
+      "countV6": 754,
       "license": "MIT",
       "attribution": "X4BNet"
     },
@@ -85,10 +85,10 @@
       "name": "X4BNet lists_vpn (Datacenter)",
       "category": "datacenter",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 54581,
-      "countV4": 46016,
-      "countV6": 8565,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 54563,
+      "countV4": 46012,
+      "countV6": 8551,
       "license": "MIT",
       "attribution": "X4BNet"
     },
@@ -97,9 +97,9 @@
       "name": "NetworkCats OpenProxyDB",
       "category": "proxy",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 59888,
-      "countV4": 50579,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 59902,
+      "countV4": 50593,
       "countV6": 9309,
       "license": "CC0-1.0",
       "attribution": "NetworkCats"
@@ -109,9 +109,9 @@
       "name": "NetworkCats OpenProxyDB",
       "category": "vpn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 3690,
-      "countV4": 3606,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 3708,
+      "countV4": 3624,
       "countV6": 84,
       "license": "CC0-1.0",
       "attribution": "NetworkCats"
@@ -121,7 +121,7 @@
       "name": "NetworkCats OpenProxyDB",
       "category": "tor",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
+      "lastSync": "2026-12-17T08:15:43.100Z",
       "count": 105,
       "countV4": 82,
       "countV6": 23,
@@ -133,9 +133,9 @@
       "name": "NetworkCats OpenProxyDB",
       "category": "webhost",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 27500,
-      "countV4": 23954,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 27509,
+      "countV4": 23963,
       "countV6": 3546,
       "license": "CC0-1.0",
       "attribution": "NetworkCats"
@@ -145,7 +145,7 @@
       "name": "NetworkCats OpenProxyDB",
       "category": "cdn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
+      "lastSync": "2026-12-17T08:15:43.100Z",
       "count": 238,
       "countV4": 197,
       "countV6": 41,
@@ -157,9 +157,9 @@
       "name": "NordVPN",
       "category": "vpn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 6893,
-      "countV4": 6893,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 6896,
+      "countV4": 6896,
       "countV6": 0,
       "license": "public API",
       "attribution": "nordvpn"
@@ -169,9 +169,9 @@
       "name": "Private Internet Access",
       "category": "vpn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1567,
-      "countV4": 1567,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1594,
+      "countV4": 1594,
       "countV6": 0,
       "license": "public API",
       "attribution": "pia"
@@ -181,10 +181,10 @@
       "name": "Mullvad",
       "category": "vpn",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1052,
-      "countV4": 526,
-      "countV6": 526,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1036,
+      "countV4": 518,
+      "countV6": 518,
       "license": "public API",
       "attribution": "mullvad"
     },
@@ -193,9 +193,9 @@
       "name": "Tor Project bulk exit list",
       "category": "tor",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1368,
-      "countV4": 1368,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1379,
+      "countV4": 1379,
       "countV6": 0,
       "license": "public",
       "attribution": "Tor Project"
@@ -205,9 +205,9 @@
       "name": "Tor Project Onionoo",
       "category": "tor",
       "status": "active",
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1329,
-      "countV4": 1329,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1345,
+      "countV4": 1345,
       "countV6": 0,
       "license": "public",
       "attribution": "Tor Project"
@@ -215,45 +215,45 @@
   ],
   "sourceStatus": {
     "x4bnet": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 12131,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 12126,
       "countV4": 11372,
-      "countV6": 759
+      "countV6": 754
     },
     "openproxydb": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 59888,
-      "countV4": 50579,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 59902,
+      "countV4": 50593,
       "countV6": 9309
     },
     "nordvpn": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 6893,
-      "countV4": 6893,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 6896,
+      "countV4": 6896,
       "countV6": 0
     },
     "pia": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1567,
-      "countV4": 1567,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1594,
+      "countV4": 1594,
       "countV6": 0
     },
     "mullvad": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1052,
-      "countV4": 526,
-      "countV6": 526
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1036,
+      "countV4": 518,
+      "countV6": 518
     },
     "tor-bulk": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1368,
-      "countV4": 1368,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1379,
+      "countV4": 1379,
       "countV6": 0
     },
     "tor-onionoo": {
-      "lastSync": "2026-12-16T13:20:54.282Z",
-      "count": 1329,
-      "countV4": 1329,
+      "lastSync": "2026-12-17T08:15:43.100Z",
+      "count": 1345,
+      "countV4": 1345,
       "countV6": 0
     }
   },
@@ -261,41 +261,41 @@
   "attribution": "SecurityX IPData",
   "files": {
     "vpn/ipv4.txt": {
-      "lines": 23578,
-      "bytes": 362620,
-      "sha256": "b9adb94a0f363c61b528df515a43b2b4f64f081e3bc18a3e134843115013bab3",
+      "lines": 23618,
+      "bytes": 363207,
+      "sha256": "9583ed830f69cbbed403acc2c1df23f59aab7908db3df94632bf6e95d6916fc1",
       "category": "vpn",
       "ipVersion": "ipv4",
       "sourceId": null
     },
     "vpn/ipv6.txt": {
-      "lines": 1369,
-      "bytes": 27216,
-      "sha256": "cb40a25891446caab650ef193a7e7e26389314e22d5d1678feb1a51e8d57cfc6",
+      "lines": 1356,
+      "bytes": 26957,
+      "sha256": "ea3d269692250ad804f3ebb3e556c6848e820ab8464db5e9aa09c5f73351fac1",
       "category": "vpn",
       "ipVersion": "ipv6",
       "sourceId": null
     },
     "datacenter/ipv4.txt": {
-      "lines": 46016,
-      "bytes": 721073,
-      "sha256": "903c3a6f93f9fe35f2fefb68a29bf5b58a7a3ac2fd09d2851ca4510c36023a75",
+      "lines": 46012,
+      "bytes": 721010,
+      "sha256": "553b4985eb0fc667db8a386d7cf0b0ae46229b08e5c325d1e84aec2ecc9316a0",
       "category": "datacenter",
       "ipVersion": "ipv4",
       "sourceId": null
     },
     "datacenter/ipv6.txt": {
-      "lines": 8565,
-      "bytes": 154573,
-      "sha256": "dd23c437c8f5cc01ac98ef14719c59c88f8cc1054f3535b912858a740ff981b2",
+      "lines": 8551,
+      "bytes": 154368,
+      "sha256": "011f2a710a5386099a0b7490ed9dcca1dc3e49378144425d8214c0e155a8b0d5",
       "category": "datacenter",
       "ipVersion": "ipv6",
       "sourceId": null
     },
     "proxy/ipv4.txt": {
-      "lines": 50579,
-      "bytes": 766842,
-      "sha256": "f50feb39e3271ea5b5e4d9eaafa87e9ce560e0b89b48a21bba741a18fb5da37a",
+      "lines": 50593,
+      "bytes": 767033,
+      "sha256": "96dcd49a9a1151da6c126b9108991d193b9f88069ad3af4283c4cc648a31d3eb",
       "category": "proxy",
       "ipVersion": "ipv4",
       "sourceId": null
@@ -309,9 +309,9 @@
       "sourceId": null
     },
     "tor/ipv4.txt": {
-      "lines": 1460,
-      "bytes": 20880,
-      "sha256": "8dfb2a4c79533e3b2becce1ec369377cda3b3944ab39e58c9da6251d45616c17",
+      "lines": 1471,
+      "bytes": 21036,
+      "sha256": "02a76b5a52ebd8e6d3b3000f87c143382251305ae9fe0b930766c2ae3480a56b",
       "category": "tor",
       "ipVersion": "ipv4",
       "sourceId": null
@@ -325,9 +325,9 @@
       "sourceId": null
     },
     "webhost/ipv4.txt": {
-      "lines": 23954,
-      "bytes": 362717,
-      "sha256": "5d595c5460223b0fb475cfb1ee0f0988cc640eafcc6df55ddce6c1d58d383c36",
+      "lines": 23963,
+      "bytes": 362847,
+      "sha256": "ce811f3bf5c38ca4079435d9347a489d4e04d046736c8edf449468ee74cd76f7",
       "category": "webhost",
       "ipVersion": "ipv4",
       "sourceId": null
